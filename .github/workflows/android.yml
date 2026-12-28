@@ -1,3 +1,4 @@
+
 name: Build Jumaiyas Property APK
 
 on:
@@ -29,49 +30,73 @@ jobs:
         with:
           gradle-version: '8.9'
 
-      - name: Locate and extract ZIP
+      - name: Find Android SDK Manager
+        shell: bash
+        run: |
+          SDKMANAGER=$(find "$ANDROID_HOME" \
+            -type f -name sdkmanager 2>/dev/null | head -n 1)
+
+          if [ -z "$SDKMANAGER" ]; then
+            echo "ERROR: sdkmanager not found."
+            echo "Searching Android SDK:"
+            find "$ANDROID_HOME" -maxdepth 4 -type d || true
+            exit 1
+          fi
+
+          echo "SDK Manager: $SDKMANAGER"
+          echo "$(dirname "$SDKMANAGER")" >> "$GITHUB_PATH"
+
+          echo "SDKMANAGER=$SDKMANAGER" >> "$GITHUB_ENV"
+
+      - name: Install Android SDK packages
+        shell: bash
+        run: |
+          yes | "$SDKMANAGER" \
+            --sdk_root="$ANDROID_HOME" --licenses || true
+
+          "$SDKMANAGER" \
+            --sdk_root="$ANDROID_HOME" \
+            "platforms;android-35" \
+            "build-tools;35.0.0"
+
+      - name: Locate and extract Android ZIP
         shell: bash
         run: |
           ZIP_FILE=$(find . -maxdepth 1 -type f \
             -iname '*URL-Fixed*.zip' | head -n 1)
 
           if [ -z "$ZIP_FILE" ]; then
-            echo "ERROR: URL-Fixed ZIP not found in repository root."
-            echo "Available ZIP files:"
+            echo "ERROR: Android ZIP not found in repository root."
             find . -type f -iname '*.zip'
             exit 1
           fi
 
-          echo "Found: $ZIP_FILE"
+          echo "Found ZIP: $ZIP_FILE"
+
           mkdir -p android-project
           unzip -o "$ZIP_FILE" -d android-project
 
-      - name: Find Android project
+      - name: Locate Android project
         id: project
         shell: bash
         run: |
           SETTINGS=$(find android-project \
-            -name settings.gradle -o -name settings.gradle.kts \
-            | head -n 1)
+            \( -name settings.gradle -o -name settings.gradle.kts \) \
+            -type f | head -n 1)
 
           if [ -z "$SETTINGS" ]; then
-            echo "ERROR: settings.gradle not found"
+            echo "ERROR: settings.gradle not found."
+            find android-project -maxdepth 5 -type f
             exit 1
           fi
 
           PROJECT_DIR=$(dirname "$SETTINGS")
+
           echo "dir=$PROJECT_DIR" >> "$GITHUB_OUTPUT"
-          echo "Project found: $PROJECT_DIR"
-
-      - name: Accept Android SDK licenses
-        run: |
-          yes | sdkmanager --licenses || true
-
-      - name: Install Android SDK packages
-        run: |
-          sdkmanager "platforms;android-35" "build-tools;35.0.0"
+          echo "Project directory: $PROJECT_DIR"
 
       - name: Build Debug APK
+        shell: bash
         run: |
           cd "${{ steps.project.outputs.dir }}"
           gradle assembleDebug
@@ -80,5 +105,5 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: Jumaiyas-Property-APK
-          path: android-project/**/app/build/outputs/apk/debug/*.apk
+          path: android-project/**/build/outputs/apk/debug/*.apk
           if-no-files-found: error
